@@ -64,8 +64,10 @@ export class NginxManager {
             // ========== 3. VALIDATE CONFIGS ==========
             // preSsl (port 80) is just for ACME challenges, no proxy_pass needed
             const preValidation = this.generator.validateConfig(nginxConfigs.preSsl, false);
-            // postSsl (port 443) must have proxy_pass
-            const postValidation = this.generator.validateConfig(nginxConfigs.postSsl, true);
+            // postSsl is empty when there are no extra URL mappings.
+            const postValidation = nginxConfigs.postSsl
+                ? this.generator.validateConfig(nginxConfigs.postSsl, true)
+                : { valid: true, errors: [] };
 
             if (!preValidation.valid || !postValidation.valid) {
                 const errors = [...preValidation.errors, ...postValidation.errors];
@@ -128,7 +130,7 @@ export class NginxManager {
             if (this.server.nginxAutoRestart) {
                 await this.restartNginx();
             } else {
-                log.warn("nginx-manager", `⏸️  Auto-restart disabled. To apply: systemctl restart nginx`);
+                log.warn("nginx-manager", `⏸️  Auto-reload disabled. To apply: systemctl reload nginx`);
             }            
 
         } catch (error: any) {
@@ -183,7 +185,7 @@ export class NginxManager {
             if (this.server.nginxAutoRestart) {
                 await this.restartNginx();
             } else {
-                log.warn("nginx-manager", `⏸️  Auto-restart disabled. To apply: systemctl restart nginx`);
+                log.warn("nginx-manager", `⏸️  Auto-reload disabled. To apply: systemctl reload nginx`);
             }            
 
         } catch (error: any) {
@@ -197,20 +199,17 @@ export class NginxManager {
      */
     async restartNginx(): Promise<void> {
         try {
-            log.info("nginx-manager", "🔄 Restarting Nginx...");
+            log.info("nginx-manager", "🔄 Reloading Nginx...");
 
-            // Test configuration first
             const testResult = this.testNginxConfig();
             if (!testResult.valid) {
                 throw new Error(`Nginx config test failed: ${testResult.errors.join(", ")}`);
             }
 
-            // Restart Nginx
-            execSync("systemctl restart nginx", { stdio: "pipe" });
-            log.info("nginx-manager", "✅ Nginx restarted successfully");
-
+            execSync("systemctl reload nginx", { stdio: "pipe" });
+            log.info("nginx-manager", "✅ Nginx reloaded successfully");
         } catch (error: any) {
-            log.error("nginx-manager", `❌ Error restarting Nginx: ${error.message}`);
+            log.error("nginx-manager", `❌ Error reloading Nginx: ${error.message}`);
             throw error;
         }
     }
@@ -225,7 +224,7 @@ export class NginxManager {
         } catch (error: any) {
             return {
                 valid: false,
-                errors: [error.toString()]
+                errors: [error.stdout?.toString().trim() || error.stderr?.toString().trim() || error.message]
             };
         }
     }
@@ -314,29 +313,30 @@ export class NginxManager {
      * Prepare stack information for Nginx config generation
      */
     private prepareStackInfo(
-        stackName: string,                
+        stackName: string,
         composeYAML?: string
     ): StackNginxInfo {
         const stackNameLower = stackName.toLowerCase();
-        
-        log.debug("nginx-manager", `📊 Preparing stack info for: ${stackName}`);
-        log.debug("nginx-manager", `   hasCompose=${!!composeYAML}`);              
+        const suffix = (this.server.nginxDomainSuffix || "").replace(/^\.+|\.+$/g, "");
 
-        // Generate FQDN with IP-dashed format if public IP is available
+        log.debug("nginx-manager", `📊 Preparing stack info for: ${stackName}`);
+        log.debug("nginx-manager", `   hasCompose=${!!composeYAML}, suffix=${suffix}`);
+
         let fqdn: string;
-        if (this.server.nginxPublicIp) {
+        if (suffix) {
+            // Ex: jupyter.<vm-label>.cloud.dtlb.fr
+            fqdn = `${stackNameLower}.${suffix}`;
+        } else if (this.server.nginxPublicIp) {
             const generator = new NginxGenerator();
             const ipDashed = generator.formatIpForDomain(this.server.nginxPublicIp);
-            fqdn = `${stackNameLower}.${ipDashed}.${this.server.nginxDomainSuffix}`;
-            log.debug("nginx-manager", `   📍 Public IP detected: using ${ipDashed}`);
+            fqdn = `${stackNameLower}.${ipDashed}.sslip.io`;
         } else {
-            fqdn = `${stackNameLower}.${this.server.nginxDomainSuffix}`;
-            log.warn("nginx-manager", `   ⚠️  No public IP available, FQDN without IP: ${fqdn}`);
+            fqdn = `${stackNameLower}.localhost`;
         }
-        log.debug("nginx-manager", `   ✅ FQDN: ${fqdn}`);
 
+        log.debug("nginx-manager", `   ✅ FQDN: ${fqdn}`);
         return {
-            name: stackName,            
+            name: stackName,
             fqdn
         };
     }

@@ -190,8 +190,8 @@ export class NginxGenerator {
         containerPort: number,
         publicPort: number | undefined,
         pathPrefix: string,
-        sslCert: string,
-        sslKey: string
+        sslCert: string = "/etc/nginx/ssl/wildcard.crt",
+        sslKey: string = "/etc/nginx/ssl/wildcard.key"
     ): string {
         const locationPath = pathPrefix === "/" ? "/" : pathPrefix;
         const listenPort = publicPort || 443;

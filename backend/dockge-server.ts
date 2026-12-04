@@ -245,6 +245,15 @@ export class DockgeServer {
         this.config.enableConsole = args.enableConsole || process.env.DOCKGE_ENABLE_CONSOLE === "true" || false;
         this.stacksDir = this.config.stacksDir;
 
+        this.nginxAutoRestart = process.env.DOCKGE_NGINX_AUTO_RESTART === "true";
+        this.nginxConfigDir = process.env.DOCKGE_NGINX_CONFIG_DIR || this.nginxConfigDir;
+        this.nginxSymlinkDir = process.env.DOCKGE_NGINX_SYMLINK_DIR || this.nginxSymlinkDir;
+        this.nginxAcmeDir = process.env.DOCKGE_NGINX_ACME_DIR || this.nginxAcmeDir;
+        this.nginxSslCert = process.env.DOCKGE_NGINX_SSL_CERT || this.nginxSslCert;
+        this.nginxSslKey = process.env.DOCKGE_NGINX_SSL_KEY || this.nginxSslKey;
+        this.nginxDomainSuffix = process.env.DOCKGE_NGINX_DOMAIN_SUFFIX ?? this.nginxDomainSuffix;
+        this.nginxPublicIp = process.env.DOCKGE_NGINX_PUBLIC_IP || null;
+
         log.debug("server", this.config);
 
         this.packageJSON = packageJSON as PackageJson;
@@ -571,18 +580,20 @@ export class DockgeServer {
             this.nginxManager = new NginxManager(this);
             log.info("server", "✅ Nginx Manager initialized");
 
-            // Load public IP for FQDN generation (non-blocking)
-            try {
-                const { NginxGenerator } = await import("./nginx-generator");
-                const generator = new NginxGenerator();
-                this.nginxPublicIp = await generator.getPublicIp();
-                if (this.nginxPublicIp) {
-                    log.info("server", `✅ Detected public IP: ${this.nginxPublicIp}`);
-                } else {
-                    log.warn("server", `⚠️  Public IP detection failed, will use domain suffix only`);
+            // Detect a public IP only when one was not configured explicitly.
+            if (!this.nginxPublicIp) {
+                try {
+                    const { NginxGenerator } = await import("./nginx-generator");
+                    const generator = new NginxGenerator();
+                    this.nginxPublicIp = await generator.getPublicIp();
+                    if (this.nginxPublicIp) {
+                        log.info("server", `✅ Detected public IP: ${this.nginxPublicIp}`);
+                    } else {
+                        log.warn("server", `⚠️  Public IP detection failed, will use domain suffix only`);
+                    }
+                } catch (e) {
+                    log.warn("server", `⚠️  Failed to detect public IP: ${e instanceof Error ? e.message : String(e)}`);
                 }
-            } catch (e) {
-                log.warn("server", `⚠️  Failed to detect public IP: ${e instanceof Error ? e.message : String(e)}`);
             }
         } else {
             log.debug("server", "⏭️  Nginx generation disabled, skipping config loader");
